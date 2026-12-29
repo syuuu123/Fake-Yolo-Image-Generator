@@ -68,6 +68,37 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(out[2, 51, 0], 255)      # only the outermost pixels may fade
         self.assertEqual(out[50, 51, 0], 255)
 
+    def test_value_groups_leaves_only_that_many_values(self):
+        ramp = np.repeat(np.arange(256, dtype=np.uint8)[None, :, None], 3, axis=2)
+        for strength, groups in ((0, 10), (50, 6), (100, 2)):
+            step = fc.make_step("value_groups", strength)
+            self.assertEqual(step["params"], {"groups": groups})
+            out = fc.apply_step(ramp, step)[0, :, 0].astype(int)
+            self.assertEqual(len(np.unique(out)), groups)
+            self.assertTrue((np.diff(out) >= 0).all())    # dark stays darker than light
+
+    def test_value_groups_keeps_flat_areas_as_they_are(self):
+        img = np.zeros((20, 20, 3), np.uint8)
+        img[:, 10:] = 255
+        np.testing.assert_array_equal(fc.apply_step(img, fc.make_step("value_groups", 100)), img)
+
+    def test_upper_values_keeps_bright_pixels_and_blacks_out_the_rest(self):
+        img = np.zeros((10, 30, 3), np.uint8)
+        img[:, :10] = 60                  # dark
+        img[:, 10:20] = (150, 200, 250)   # bright, coloured
+        img[:, 20:] = 255
+        step = fc.make_step("upper_values", 50)
+        self.assertEqual(step["params"], {"cutoff": 128})
+        out = fc.apply_step(img, step)
+        self.assertEqual(out[:, :10].max(), 0)
+        np.testing.assert_array_equal(out[:, 10:], img[:, 10:])   # untouched, colour too
+
+    def test_upper_values_ends_of_the_slider(self):
+        img = photo()
+        np.testing.assert_array_equal(fc.apply_step(img, fc.make_step("upper_values", 0)), img)
+        white = np.full_like(img, 255)
+        np.testing.assert_array_equal(fc.apply_step(white, fc.make_step("upper_values", 100)), white)
+
 
 class SaveTests(unittest.TestCase):
     def setUp(self):

@@ -24,7 +24,7 @@ DEFAULT_STRENGTH = 50
 # Largest width, height the worker prepares. The window shrinks them to fit.
 TILE_SIZE = (320, 240)
 LAYER_SIZE = (640, 420)
-GRID_COLUMNS = 5
+GRID_COLUMNS = 6
 POLL_INTERVAL_MS = 50
 MAX_MIX_NAME = 80             # keeps file names within the Windows limit
 
@@ -80,6 +80,29 @@ def bilateral(img, diameter, sigma_color, sigma_space):
 
 def grayscale(img):
     return _bgr(_gray(img))
+
+
+def value_groups(img, groups):
+    """Merge light and dark values into a few flat groups, keeping the colours.
+
+    Each group takes the average lightness of its own pixels, so black stays
+    black and the photo keeps its overall brightness.
+    """
+    def group(lightness):
+        index = np.arange(256) * groups // 256
+        counts = np.bincount(lightness.ravel(), minlength=256)
+        pixels = np.bincount(index, counts, groups)
+        totals = np.bincount(index, counts * np.arange(256), groups)
+        averages = np.round(totals / np.maximum(pixels, 1)).astype(np.uint8)
+        return averages[index][lightness]
+
+    return _on_lightness(img, group)
+
+
+def upper_values(img, cutoff):
+    """Keep pixels at least as light as cutoff (0-255) and turn the rest black."""
+    lightness = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[:, :, 0]
+    return np.where((lightness >= cutoff)[:, :, None], img, 0).astype(np.uint8)
 
 
 def green_channel(img):
@@ -140,6 +163,9 @@ FILTERS = {
                         pixel_params=("diameter", "sigma_space")),
     "grayscale": Filter("Grayscale", grayscale, lambda s: {}, tunable=False),
     "green_channel": Filter("Green channel", green_channel, lambda s: {}, tunable=False),
+    # More strength means fewer groups
+    "value_groups": Filter("Value groups", value_groups, lambda s: {"groups": round(10 - 8 * s)}),
+    "upper_values": Filter("Upper values", upper_values, lambda s: {"cutoff": round(255 * s)}),
     # More strength means lower limits, so more edges are found
     "edges": Filter("Edges", edges,
                     lambda s: {"low": round(60 - 55 * s, 1), "high": round(150 - 135 * s, 1),
